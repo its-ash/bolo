@@ -35,20 +35,31 @@ class SpeechEvent {
     this.code = '',
     this.offlineMissing = false,
     this.listening = false,
+    this.paused = false,
     this.level = 0,
+    this.bands = const [],
+    this.features = const [],
     this.playing = false,
     this.path,
     this.posMs = 0,
     this.durMs = 0,
   });
 
-  /// partial | final | state | error | notice | level | play
+  /// partial | final | state | error | notice | level | spectrum | play
   final String type;
   final String text;
   final String code;
   final bool offlineMissing;
   final bool listening;
+  final bool paused;
   final double level;
+
+  /// 24-band live FFT voice frequency spectrum (0..1), emitted on `spectrum` events.
+  final List<double> bands;
+
+  /// 8-dim vocal acoustic features for FastICA speaker separation.
+  final List<double> features;
+
   final bool playing;
   final String? path;
   final int posMs;
@@ -60,7 +71,10 @@ class SpeechEvent {
     code: (m['code'] as String?) ?? '',
     offlineMissing: (m['offlineMissing'] as bool?) ?? false,
     listening: (m['listening'] as bool?) ?? false,
+    paused: (m['paused'] as bool?) ?? false,
     level: ((m['value'] as num?) ?? 0).toDouble(),
+    bands: [for (final b in (m['bands'] as List?) ?? const []) (b as num).toDouble()],
+    features: [for (final f in (m['features'] as List?) ?? const []) (f as num).toDouble()],
     playing: (m['playing'] as bool?) ?? false,
     path: m['path'] as String?,
     posMs: ((m['posMs'] as num?) ?? 0).toInt(),
@@ -82,6 +96,8 @@ abstract class SpeechPlatform {
 
   /// Starts dictation. Returns whether audio is being kept for this note.
   Future<bool> start({required String id, required String lang, required bool keepAudio});
+  Future<void> pause();
+  Future<void> resume();
   Future<StopResult> stop();
   Future<void> openLanguageSettings(String lang);
   Future<void> openAppSettings();
@@ -132,6 +148,12 @@ class ChannelSpeechPlatform implements SpeechPlatform {
     });
     return (m?['audio'] as bool?) ?? false;
   }
+
+  @override
+  Future<void> pause() => _control.invokeMethod('pause');
+
+  @override
+  Future<void> resume() => _control.invokeMethod('resume');
 
   @override
   Future<StopResult> stop() async {

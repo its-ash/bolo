@@ -82,6 +82,14 @@ class MainActivity : FlutterActivity() {
                         val audio = engine.start(lang, keep, file)
                         result.success(mapOf("audio" to audio))
                     }
+                    "pause" -> {
+                        engine.pause()
+                        result.success(null)
+                    }
+                    "resume" -> {
+                        engine.resume()
+                        result.success(null)
+                    }
                     "stop" -> engine.stop { result.success(it) }
                     "openLanguageSettings" -> {
                         val lang = call.argument<String>("lang") ?: ""

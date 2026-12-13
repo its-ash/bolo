@@ -41,6 +41,7 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
     private var stoppedDurationMs = 0L
 
     private var active = false
+    private var paused = false
     private var sessionOpen = false
     private var language = ""
     private var gotAnyResult = false
@@ -49,6 +50,7 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
     private var lastLevel = 0L
 
     val isActive get() = active
+    val isPaused get() = paused
 
     fun onDeviceAvailable(): Boolean =
         Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
@@ -60,6 +62,7 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
         if (active) return tee != null
         language = lang
         active = true
+        paused = false
         gotAnyResult = false
         busyRetries = 0
         stopDone = null
@@ -68,7 +71,22 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
         stoppedAudioPath = null
         stoppedDurationMs = 0L
         if (keepAudio && Build.VERSION.SDK_INT >= 33) {
-            val t = AudioTee(audioFile)
+            val t = AudioTee(audioFile) { level, bands, features ->
+                val bandList = bands.toList()
+                val featList = features.toList()
+                handler.post {
+                    if (active) {
+                        emit(
+                            mapOf(
+                                "type" to "spectrum",
+                                "value" to level,
+                                "bands" to bandList,
+                                "features" to featList,
+                            ),
+                        )
+                    }
+                }
+            }
             if (t.start()) {
                 tee = t
                 teeFile = audioFile
@@ -98,7 +116,7 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
     }
 
     private fun beginSession() {
-        if (!active) return
+        if (!active || paused) return
         if (recognizer == null) recognizer = createRecognizer()
         val r = recognizer
         if (r == null) {
@@ -164,7 +182,7 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
             finish()
             return
         }
-        if (!active) return
+        if (!active || paused) return
         restartTask?.let { handler.removeCallbacks(it) }
         val task = Runnable {
             restartTask = null
@@ -182,11 +200,12 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onRmsChanged(rmsdB: Float) {
+            if (paused) return
+            if (tee != null) return
             val now = System.currentTimeMillis()
-            if (now - lastLevel < 80) return
+            if (now - lastLevel < 50) return
             lastLevel = now
-            // With the tee the recognizer sees no mic, so use our own peak level.
-            val level = tee?.level ?: ((rmsdB.coerceIn(0f, 10f)) / 10.0)
+            val level = (rmsdB.coerceIn(0f, 10f)) / 10.0
             emit(mapOf("type" to "level", "value" to level))
         }
 
@@ -211,6 +230,7 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
                 finish()
                 return
             }
+            if (paused) return
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> scheduleRestart()
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
@@ -261,6 +281,7 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
         emit(mapOf("type" to "error", "code" to code, "offlineMissing" to offlineMissing))
         // Keep the audio and whatever text Dart already has: just stop listening.
         active = false
+        paused = false
         sessionOpen = false
         cancelTimers()
         closePendingReadEnd()
@@ -275,6 +296,26 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
         emit(mapOf("type" to "state", "listening" to false))
     }
 
+    fun pause() {
+        if (!active || paused) return
+        paused = true
+        cancelTimers()
+        tee?.paused = true
+        tee?.closePipe()
+        if (sessionOpen) {
+            runCatching { recognizer?.stopListening() }
+        }
+        emit(mapOf("type" to "state", "listening" to false, "paused" to true))
+    }
+
+    fun resume() {
+        if (!active || !paused) return
+        paused = false
+        tee?.paused = false
+        beginSession()
+        emit(mapOf("type" to "state", "listening" to true, "paused" to false))
+    }
+
     /** Ends dictation. [done] gets {audioPath, durationMs} once the last text has been delivered. */
     fun stop(done: (Map<String, Any?>) -> Unit) {
         if (stopDone != null) {
@@ -286,6 +327,7 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
             return
         }
         active = false
+        paused = false
         cancelTimers()
         stopDone = done
         if (sessionOpen) {
@@ -321,12 +363,14 @@ class SpeechEngine(private val context: Context, private val emit: (Map<String, 
         tee = null
         teeFile = null
         active = false
-        emit(mapOf("type" to "state", "listening" to false))
+        paused = false
+        emit(mapOf("type" to "state", "listening" to false, "paused" to false))
         done(mapOf("audioPath" to path, "durationMs" to duration))
     }
 
     fun release() {
         active = false
+        paused = false
         sessionOpen = false
         cancelTimers()
         closePendingReadEnd()

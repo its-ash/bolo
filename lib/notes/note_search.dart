@@ -22,7 +22,12 @@ List<Note> searchNotes(Iterable<Note> notes, String query) {
   if (terms.isEmpty) return sortNotes(notes);
   final scored = <(Note, int)>[];
   for (final n in notes) {
-    final text = n.text.toLowerCase();
+    final extra = [
+      if (n.summary != null) n.summary!.overview,
+      if (n.summary != null) ...n.summary!.topics,
+      ...n.speakerNames.values,
+    ].join(' ');
+    final text = '${n.text} $extra'.toLowerCase();
     var score = 0;
     var all = true;
     for (final t in terms) {

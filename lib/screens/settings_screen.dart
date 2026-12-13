@@ -4,7 +4,7 @@ import 'package:theme/theme.dart';
 import '../main.dart';
 import '../speech/languages.dart';
 
-/// Dictation options, then Appearance, Updates and Developer.
+/// Dictation & ICA speaker separation options, then Appearance, Updates and Developer.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.services});
 
@@ -38,7 +38,7 @@ class SettingsScreen extends StatelessWidget {
                     'Keep audio',
                     icon: Icons.graphic_eq_rounded,
                     value: settings.keepAudio,
-                    subtitle: 'Save a recording next to the text on Android 13 or later, when the speech service allows it.',
+                    subtitle: 'Save a recording and live frequency spectrum on Android 13 or later.',
                     onChanged: settings.setKeepAudio,
                   ),
                   UiListTile(
@@ -48,6 +48,33 @@ class SettingsScreen extends StatelessWidget {
                     chevron: true,
                     onTap: () => services.platform.openLanguageSettings(settings.lang),
                   ),
+                ],
+              ),
+            ),
+            UiSection(
+              title: 'Speaker Separation (ICA)',
+              child: UiColumn(
+                gap: UiSpace.md,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  UiSwitchTile(
+                    'Separate speakers automatically',
+                    icon: Icons.groups_rounded,
+                    value: settings.speakerSeparation,
+                    subtitle: 'Use on-device Independent Component Analysis to filter each speaker, group turns, and summarize.',
+                    onChanged: settings.setSpeakerSeparation,
+                  ),
+                  if (settings.speakerSeparation)
+                    UiChoiceChips<int>(
+                      scrollable: true,
+                      value: settings.speakerCount,
+                      onChanged: settings.setSpeakerCount,
+                      options: const [
+                        UiChoice(0, 'Auto (1–3 speakers)'),
+                        UiChoice(2, '2 Speakers'),
+                        UiChoice(3, '3 Speakers'),
+                      ],
+                    ),
                 ],
               ),
             ),

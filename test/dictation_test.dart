@@ -19,6 +19,10 @@ class FakePlatform implements SpeechPlatform {
   @override
   Future<bool> start({required String id, required String lang, required bool keepAudio}) async => keepAudio;
   @override
+  Future<void> pause() async {}
+  @override
+  Future<void> resume() async {}
+  @override
   Future<StopResult> stop() async => stopResult;
   @override
   Future<void> openLanguageSettings(String lang) async {}
